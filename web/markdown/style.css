@@ -4,18 +4,6 @@
 body { margin: 0; background: var(--md-bg); }
 #content { font-family: var(--md-font-serif); width: min(95%, 920px); padding: 0; margin: 32px auto; container-type: inline-size; }
 #content img, #content video { max-width: 100%; height: auto; }
-@page { size: auto; margin: 20mm 18mm; }
-@media print {
-  :root { color-scheme: light; }
-  body { background: white; }
-  #content { width: auto; margin: 0; }
-  #content h1, #content h2, #content h3 { break-after: avoid; }
-  #content p { orphans: 3; widows: 3; }
-  #content .print-endnotes { border-top: 1px solid; margin-top: 2em; }
-  #content .print-endnote { margin: 1em 0; }
-  #content .print-endnote > .note-content > :first-child { margin-top: .25em; }
-  #content details > summary { list-style: none; }
-}
 /* Keep document headings on the same Latin/CJK serif stack. */
 #content h1, #content h2, #content h3, #content h4, #content h5, #content h6 { font-family: var(--md-font-serif); }
 /* Static headings are wrapped in a summary; keep h2 styled like a normal heading. */
@@ -52,3 +40,108 @@ body { margin: 0; background: var(--md-bg); }
 
 #content.footnotes-interactive details.inline-footnote:not([open]) { display: none; }
 #content.footnotes-interactive details.inline-footnote > summary { display: none; }
+
+@page { size: auto; margin: 12mm; }
+@media print {
+  :root { color-scheme: light; font-size: 10.5pt; }
+  body { background: white; }
+  #content {
+    --md-bg: white;
+    --md-fg: #24292f;
+    --md-muted: #545b64;
+    --md-border: #c4c9cf;
+    --md-border-muted: #dde0e4;
+    --md-block-indent: 1.5rem;
+    --md-code-font-size: 8.5pt;
+    width: auto;
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  #content :is(p, blockquote, dl, ul, ol, table, pre, details, .code-wrap, .katex-display) {
+    margin-block: 0 .7rem;
+  }
+  #content p { orphans: 3; widows: 3; }
+  #content li > p { margin-block: .25em; }
+  #content li > :is(ul, ol) { margin-block: .15em 0; }
+  #content li + li { margin-top: .1em; }
+  #content li:has(> input[type="checkbox"]:first-child, > p:first-child > input[type="checkbox"]:first-child) {
+    list-style: none;
+  }
+  #content li input[type="checkbox"] { margin-inline-end: .25em; vertical-align: -.1em; }
+  #content blockquote {
+    border: 0;
+    border-inline-start: 2px solid var(--md-border);
+    padding-block: .1rem;
+    padding-inline: calc(var(--md-block-indent) - 2px) 0;
+  }
+  #content hr {
+    height: 0;
+    border-block-start: 1px solid var(--md-border);
+    margin-block: 1.1rem;
+  }
+
+  #content :is(h1, h2, h3, h4, h5, h6, .heading-summary) { break-after: avoid; }
+  #content :is(h1, h2, h3, h4, h5, h6) {
+    margin-block: 1.05rem .4rem;
+    line-height: 1.2;
+  }
+  #content h1 {
+    padding-block-end: 0;
+    border-block-end: 0;
+    font-size: 1.65em;
+  }
+  #content h2, #content details.heading-section > .heading-summary > h2 {
+    padding-block-end: 0;
+    border-block-end: 0;
+    font-size: 1.3em;
+  }
+  #content > .heading-section:first-child > .heading-summary > :is(h1, h2, h3, h4, h5, h6) {
+    margin-block-start: 0;
+  }
+  #content .heading-summary > :is(h1, h2, h3, h4, h5, h6)::after,
+  #content section.heading-section > .heading-summary::after,
+  #content [data-footnote-ref]::after { content: none; }
+  #content details > summary { list-style: none; }
+
+  #content pre, #content table { overflow: visible; }
+  #content pre { padding: .55rem .7rem; }
+  #content pre, #content .code-wrap pre { border-radius: .2rem; }
+  #content pre, #content pre > code { white-space: pre-wrap; }
+  #content pre, #content pre :is(code, tt, span), #content table { overflow-wrap: anywhere; }
+  #content .code-wrap .code-lang { right: .5rem; }
+  #content table {
+    display: table;
+    width: auto;
+    border-block: 1px solid var(--md-border);
+    line-height: 1.35;
+  }
+  #content table :is(th, td) { max-width: 24em; padding: .35em .65em; vertical-align: top; }
+  #content table th { border-block-end: 1px solid var(--md-border); }
+  #content table tr { break-inside: avoid; }
+
+  #content :is(figure, .diagram, .viz, .katex-display) { break-inside: avoid; }
+  #content figure, #content figure.graph-figure { margin: 1rem auto; }
+  #content figure img { border-radius: .2rem; }
+  #content :is(figcaption, table caption) {
+    padding-block-start: .35rem;
+    font-size: 8.5pt;
+    line-height: 1.35;
+  }
+
+  #content .print-endnotes {
+    border-block-start: 1px solid var(--md-border);
+    margin-block-start: 1.3rem;
+    padding-block-start: .55rem;
+    font-size: 9pt;
+    line-height: 1.4;
+  }
+  #content .print-endnotes h2 { margin-block: 0 .55rem; font-size: 1.15em; }
+  #content .print-endnote { position: relative; margin-block-end: .55rem; padding-inline-start: 3em; }
+  #content .print-endnote > span[id] { display: block; }
+  #content .print-endnote > strong { position: absolute; inset-block-start: 0; inset-inline-start: 0; }
+  #content .print-endnote .note-content p { margin-block-end: .4em; }
+  #content .print-endnote .note-content > :last-child { margin-block-end: 0; }
+  #content .print-endnote > a + a { margin-inline-start: .4em; }
+}

@@ -76,6 +76,11 @@ background service on `127.0.0.1:8765`, shared with ypst. Invoke it again after
 edits; open pages reload after successful compilation. Failed compilation sends
 no notification. This form chooses its own output location and does not accept
 an output path, `--site-root`, or `--standalone`.
+
+Editors pass command-line arguments and read stdout, stderr, and the exit status
+for each invocation. Compiling on demand avoids a long-lived compiler control
+protocol and the need to watch referenced files such as images and chart scripts.
+
 Directory serving runs in the foreground until Ctrl+C.
 
 Generated HTML pages use a `MD` browser tab icon.
@@ -88,8 +93,9 @@ anchors also work without it. Code files are not Markdown block documents.
 
 ## Print and PDF
 
-Use the browser's Print dialog to print or save as PDF. Pages use 20 mm top/bottom
-and 18 mm side margins; choose the paper size in the dialog. With JavaScript
+Use the browser's Print dialog to print or save as PDF. The print stylesheet uses
+10.5 pt body text and 12 mm margins. Long code lines and wide table cells wrap.
+Choose the paper size in the dialog. With JavaScript
 enabled, collapsed sections expand and numbered footnotes appear once at the
 end of the document, with links from references and return links. Screen state
 is restored after printing. Chrome's Save as PDF preserves these internal links;

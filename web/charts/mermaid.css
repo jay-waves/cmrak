@@ -3,6 +3,7 @@
 :is(#content .diagram, .diagram-view) svg text { font-family: var(--md-font) !important; }
 #content .graph-figure .diagram { margin: 0; }
 #content .graph-figure .diagram > svg { width: 100%; }
+@media print { #content .diagram { overflow: visible; } }
 
 /* Pele SVGs inherit the same palette as the surrounding document. */
 :is(#content .diagram, .diagram-view) .pele {

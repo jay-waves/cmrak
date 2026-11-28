@@ -118,7 +118,7 @@
 #content .viz button, #content .viz select { color: inherit; background: var(--md-bg); border: 1px solid var(--md-border); border-radius: 2px; padding: .3em .65em; }
 #content .viz :focus-visible { outline: 2px solid var(--viz-accent); outline-offset: 3px; }
 @media (max-width: 600px) { #content .viz { padding: .75rem; } }
-@media print { #content .viz { break-inside: avoid; background: transparent; box-shadow: none; } }
+@media print { #content .viz { break-inside: avoid; overflow: visible; background: transparent; box-shadow: none; } }
 
 #content .viz, #content .viz svg { font-family: var(--md-font-serif); }
 
