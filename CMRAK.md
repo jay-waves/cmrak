@@ -106,6 +106,11 @@ along with collapsed details and temporary reference IDs. Repeated print events
 are idempotent. Print CSS uses `@page` margins and the selected paper size.
 PDF link preservation depends on the browser export path; validate Chrome's
 actual PDF destinations as well as the print DOM when changing this behavior.
+`web/markdown/print-images.mjs` also prepares loaded embedded and same-origin
+raster images synchronously on `beforeprint`. It estimates print width from
+the A4 page margins and fixed image widths, uses JPEG for opaque screenshots,
+and keeps PNG for images with substantial transparency. The same restore hook
+reinstates the original sources and inline styles after printing.
 
 Markdown blocks carry one-based `data-line` values. Navigation finds the block
 starting at or before a requested line, reveals collapsed ancestors, and

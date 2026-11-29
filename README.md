@@ -102,6 +102,11 @@ is restored after printing. Chrome's Save as PDF preserves these internal links;
 other PDF printers and viewers may handle links differently. Disable the
 browser's headers and footers in the print dialog if they are not wanted.
 
+Printing temporarily optimizes loaded embedded and same-origin raster images
+for about 220 ppi at the A4 content width. Screen images retain their original
+sources. Vector images, responsive image sources, and cross-origin images use
+the browser's own print behavior.
+
 ## Math and charts
 
 Use `$…$` or `$$…$$` for math. Headings collapse and footnotes expand.

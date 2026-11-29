@@ -1,3 +1,5 @@
+import { preparePrintImages } from './print-images.mjs';
+
 // Build a temporary print tree so fragment links retain real PDF destinations.
 export function preparePrint(root, view = root.ownerDocument.defaultView) {
   const document = root.ownerDocument;
@@ -60,6 +62,7 @@ export function preparePrint(root, view = root.ownerDocument.defaultView) {
       details.setAttribute('open', '');
       undo.push(() => details.removeAttribute('open'));
     }
+    preparePrintImages(root, undo);
   });
   view.addEventListener('afterprint', () => restore?.());
 }

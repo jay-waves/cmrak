@@ -154,6 +154,12 @@ pub fn parse(values: impl IntoIterator<Item = String>) -> Result<Option<Args>, S
     let output = output
         .or_else(|| paths.next())
         .unwrap_or_else(|| input.with_extension("html"));
+    if output
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+    {
+        return Err("compile to HTML, then save as PDF from the browser's Print dialog".into());
+    }
     let output = if let Some(site) = &site_root {
         let root = dunce::canonicalize(root.as_deref().unwrap_or(std::path::Path::new(".")))
             .map_err(|e| e.to_string())?;
@@ -217,6 +223,8 @@ mod tests {
         assert_eq!(args.images, Images::Embed);
         assert!(parse(["a.md", "--diagnostic-format", "short"].map(String::from)).is_err());
         assert!(parse(["a.md", "b.html", "-o", "c.html"].map(String::from)).is_err());
+        assert!(parse(["a.md", "b.PDF"].map(String::from)).is_err());
+        assert!(parse(["a.md", "--pdf"].map(String::from)).is_err());
         assert!(parse(["watch", "a.md", "b.html"].map(String::from)).is_err());
     }
 }
