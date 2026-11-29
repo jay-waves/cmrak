@@ -27,8 +27,17 @@ fn compile_svg_on_worker(arguments: &[String]) -> Result<(), String> {
                 ))
             }
             "-h" | "--help" => {
-                println!(
-                    "Usage: cmrak svg INPUT [OUTPUT] [--root DIR]\n\nCompile a .mmd diagram or Chartist .js module to standalone SVG."
+                print!(
+                    r#"Usage: cmrak svg INPUT [OUTPUT] [--root DIR]
+
+  cmrak svg charts/flow.mmd
+    Render Mermaid to charts/flow.svg.
+
+Accepts Mermaid .mmd files and Chartist .js modules. INPUT must be inside
+--root (default: working directory). OUTPUT defaults to INPUT with .svg.
+Reads and writes files, with no stdin input. Stdout is empty on success.
+Errors go to stderr.
+"#
                 );
                 return Ok(());
             }
@@ -94,6 +103,25 @@ fn is_source_diagnostic(message: &str) -> bool {
         .is_match(message)
 }
 
+const SERVE_HELP: &str = r#"Usage: cmrak serve INPUT [--root DIR] [--fragment FRAGMENT]
+       cmrak serve [--site-root DIR] [--port PORT]
+
+  cmrak serve note.md --root . --fragment L42
+    Compile once into the managed preview directory, start or reuse the shared
+    background server at 127.0.0.1:8765, print the page URL to stdout, then exit.
+    Rerun after edits to reload open pages. --fragment selects a source line
+    (L42) or a named anchor. --root defaults to the working directory.
+    This mode rejects --site-root. Use ypst serve for Typst input.
+
+  cmrak serve --site-root _site --port 8766
+    Serve existing files over HTTP on 127.0.0.1. The server stays in the
+    foreground until Ctrl+C. The startup URL and directory go to stderr.
+    Defaults are the working directory and port 8765.
+
+Both modes take arguments and files, with no stdin input.
+Diagnostics go to stderr. Use cmrak stop for the shared background server.
+"#;
+
 fn main() -> std::process::ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let result = match arguments.first().map(String::as_str) {
@@ -123,9 +151,7 @@ fn main() -> std::process::ExitCode {
                 .get(1)
                 .is_some_and(|arg| arg == "--help" || arg == "-h") =>
         {
-            println!(
-                "Usage: cmrak serve INPUT [--root DIR] [--fragment FRAGMENT]\n       cmrak serve [--site-root DIR] [--port PORT]"
-            );
+            print!("{SERVE_HELP}");
             Some(Ok(()))
         }
         Some("serve") => {

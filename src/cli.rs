@@ -2,48 +2,38 @@ use std::path::PathBuf;
 
 pub const HELP: &str = r#"cmrak — compile Markdown or source code to static HTML
 
-Usage: cmrak <compile> [OPTIONS] <INPUT> [OUTPUT]
-       cmrak svg <INPUT.mmd|INPUT.js> [OUTPUT.svg] [--root DIR]
-       cmrak serve [INPUT --root DIR] [--site-root DIR] [--port PORT]
+Usage: cmrak [compile] [OPTIONS] INPUT [OUTPUT]
+       cmrak svg INPUT [OUTPUT] [--root DIR]
+       cmrak serve INPUT [--root DIR] [--fragment FRAGMENT]
+       cmrak serve [--site-root DIR] [--port PORT]
        cmrak stop
 
-Options:
-  -o, --output <PATH>                 Output HTML (default: input with .html)
-      --root <DIR>                    Allowed local attachment root (default: current directory)
-      --images <reference|embed>  Local image handling (default: embed; reference in site mode)
-      --allow-missing-images          Warn and continue when local images are missing
-      --standalone                    Inline CSS, fonts and local images (default)
-      --site-root <DIR>               Site output directory (typically _site); preserve root-relative paths
-      --color <never|auto>             Output color (default: never)
-      --title <TEXT>                  Document title (default: input filename)
-  -h, --help                         Show help
-  -V, --version                      Show version
+Examples:
+  cmrak compile note.md                      Write standalone note.html.
+  cmrak compile docs/note.md --root docs --site-root _site
+    Write _site/note.md/index.html and shared assets under _site/_shared/cmrak.
+  cmrak svg charts/flow.mmd                   Write charts/flow.svg.
+  cmrak serve note.md --fragment L42          Compile once and print a preview URL to stdout.
+  cmrak serve --site-root _site               Serve existing files until Ctrl+C; URL on stderr.
+  cmrak stop                                 Stop the shared background preview server.
 
-Site resources are versioned under <site-root>/_shared/cmrak. Existing matching files are reused.
+Compile options:
+  -o, --output PATH              Set OUTPUT instead of using a positional path.
+      --root DIR                 Set the local attachment root (default: working directory).
+      --site-root DIR            Derive output paths relative to --root. Omit OUTPUT.
+      --standalone               Write standalone HTML (default without --site-root).
+      --images reference|embed   Local images in site mode (default: reference).
+      --allow-missing-images     Warn and continue when local images are missing.
+      --title TEXT               Set the title (default: input filename).
+      --color never|auto         Accepted for compatibility.
+  -h, --help                     Show help.
+  -V, --version                  Show version.
+
+Compile and svg read files and write artifacts to disk, with empty stdout on
+success. Commands take arguments and files, with no stdin input. Diagnostics go
+to stderr. Exit status is 0 on success and 1 on failure.
+Use cmrak serve --help or cmrak svg --help for details.
 Repository and documentation: https://github.com/jay-waves/cmrak
-Remote image URLs are preserved in all modes and loaded by the browser.
-Recognized source files (C/C++, BibTeX, Python, Lua, shell, JS/TS, Rust, etc.)
-are highlighted with highlight.js using the current code theme and fonts.
-
-Chartist charts:
-  <chartist src="chart.js" width="75%" caption="Description"></chartist>
-  The JS module path is relative to the Markdown file and must be inside --root.
-  width and caption are optional. Supported imports are chartist, chartist/server,
-  and @chartist-js/essentials; use Chartist layers for common chart features.
-  Default-export a synchronous function that renders SVG into its container.
-  Set explicit dimensions: compile-time rendering has no browser layout,
-  network, canvas or timers. Give the SVG an accessible label.
-  Optionally export hydrate(container) to add browser interaction to the existing
-  SVG without redrawing it. Verify rendering and interactions in a browser.
-  Choose a Paul Tol Muted series color with className: 'tol-muted-rose'. Names:
-  indigo, cyan, teal, green, olive, sand, rose, wine, purple, grey.
-  See the bundled examples/viz/ and README.md for examples.
-
-Direct SVG rendering:
-  cmrak svg charts/flow.mmd
-  cmrak svg charts/sales.js charts/sales.svg --root .
-  Accepts Mermaid .mmd sources and Chartist .js modules; output defaults to
-  the input path with an .svg extension.
 "#;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
