@@ -10,6 +10,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use tiny_http::{Header, Method, Request, Response, Server};
 
 const ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8765));
 const SERVICE: &str = "cmrak-preview-v3";
@@ -82,7 +83,7 @@ impl Updates {
 
     fn send_next(
         &self,
-        stream: &mut TcpStream,
+        stream: &mut impl Write,
         page: &Path,
         revision: &str,
     ) -> std::io::Result<()> {
@@ -101,10 +102,12 @@ impl Updates {
                 let fragment =
                     serde_json::to_string(&current.and_then(|v| v.1.as_deref())).unwrap();
                 drop(pages);
-                return write!(stream, "data: {fragment}\n\n");
+                write!(stream, "data: {fragment}\n\n")?;
+                return stream.flush();
             }
             drop(pages);
             stream.write_all(b": keepalive\n\n")?;
+            stream.flush()?;
         }
     }
 }
@@ -408,12 +411,12 @@ pub fn serve(root: &Path, port: u16) -> Result<(), String> {
         address,
         root.display()
     );
-    for stream in listener.incoming() {
-        let stream = stream.map_err(|e| e.to_string())?;
+    let server = Server::from_listener(listener, None).map_err(|e| e.to_string())?;
+    for request in server.incoming_requests() {
         let root = root.clone();
         let updates = Arc::clone(&updates);
         std::thread::spawn(move || {
-            let _ = respond(stream, &root, site_mode, &updates);
+            let _ = respond(request, &root, site_mode, &updates);
         });
     }
     Ok(())
@@ -465,17 +468,15 @@ fn cache_policy(root: &Path, file: &Path) -> &'static str {
     }
 }
 
-fn etag_matches(request: &str, etag: &str) -> bool {
-    request
-        .lines()
-        .skip(1)
-        .filter_map(|line| line.split_once(':'))
-        .filter(|(name, _)| name.eq_ignore_ascii_case("if-none-match"))
-        .flat_map(|(_, value)| value.split(','))
-        .any(|value| {
-            let value = value.trim();
-            value == "*" || value.strip_prefix("W/").unwrap_or(value) == format!("\"{etag}\"")
-        })
+fn etag_matches(value: &str, etag: &str) -> bool {
+    value
+        .split(',')
+        .map(str::trim)
+        .any(|value| value == "*" || value.strip_prefix("W/").unwrap_or(value) == etag)
+}
+
+fn header(name: &'static str, value: &str) -> Header {
+    Header::from_bytes(name, value).expect("ASCII response header")
 }
 
 fn query_params(target: &str) -> HashMap<String, String> {
@@ -485,48 +486,20 @@ fn query_params(target: &str) -> HashMap<String, String> {
         .collect()
 }
 
-fn respond(
-    mut stream: TcpStream,
-    root: &Path,
-    site: bool,
-    updates: &Updates,
-) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-    let mut data = [0; 16384];
-    let mut length = 0;
-    while length < data.len() && !data[..length].windows(4).any(|w| w == b"\r\n\r\n") {
-        let n = stream.read(&mut data[length..])?;
-        if n == 0 {
-            break;
-        }
-        length += n;
-    }
-    let Some(end) = data[..length].windows(4).position(|w| w == b"\r\n\r\n") else {
-        return stream.write_all(b"HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-    };
-    let request = String::from_utf8_lossy(&data[..end]);
-    let mut first = request.lines().next().unwrap_or("").split_whitespace();
-    let method = first.next().unwrap_or("");
-    let target = first.next().unwrap_or("");
+fn respond(request: Request, root: &Path, site: bool, updates: &Updates) -> std::io::Result<()> {
+    let target = request.url();
     let clean = target.split('?').next().unwrap_or("");
     if matches!(clean, "/_preview/shutdown" | "/_preview/notify") {
         let shutdown = clean == "/_preview/shutdown";
         let control = if shutdown { "stop" } else { "notify" };
-        let headers = request
-            .lines()
-            .skip(1)
-            .filter_map(|line| line.split_once(':'));
-        let permitted = method == "POST"
-            && !headers
-                .clone()
-                .any(|(name, _)| name.eq_ignore_ascii_case("origin"))
-            && headers.clone().any(|(name, value)| {
-                name.eq_ignore_ascii_case("x-preview-control") && value.trim() == control
-            });
+        let headers = request.headers();
+        let permitted = request.method() == &Method::Post
+            && !headers.iter().any(|h| h.field.equiv("Origin"))
+            && headers
+                .iter()
+                .any(|h| h.field.equiv("X-Preview-Control") && h.value.as_str() == control);
         if permitted && shutdown {
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            request.respond(Response::empty(200))?;
             std::process::exit(0);
         }
         if permitted {
@@ -540,48 +513,36 @@ fn respond(
                 && params.get("root") == Some(&hash(root.as_os_str().as_encoded_bytes()))
             {
                 updates.publish(page, params.remove("fragment"));
-                return stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+                return request.respond(Response::empty(204));
             }
         }
-        stream.write_all(
-            b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )?;
-        return Ok(());
+        return request.respond(Response::empty(403));
     }
-    if method != "GET" && method != "HEAD" {
-        stream.write_all(
-            b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )?;
-        return Ok(());
+    if !matches!(request.method(), Method::Get | Method::Head) {
+        return request.respond(Response::empty(405));
     }
     if clean == "/_preview/health" {
         let body =
             serde_json::json!({"service": SERVICE, "root": root, "site_reload": site}).to_string();
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
-            body.len(),
-            if method == "HEAD" { "" } else { &body }
-        )?;
-        return Ok(());
+        return request.respond(
+            Response::from_data(body)
+                .with_header(header("Content-Type", "application/json"))
+                .with_header(header("Cache-Control", "no-store")),
+        );
     }
-    if clean == "/_preview/events" && method == "GET" {
+    if clean == "/_preview/events" && request.method() == &Method::Get {
         let params = query_params(target);
         let Some(file) = params.get("path").and_then(|path| safe_file(root, path)) else {
-            stream.write_all(
-                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-            )?;
-            return Ok(());
+            return request.respond(Response::empty(404));
         };
         let revision = params.get("revision").map(String::as_str).unwrap_or("");
+        let mut stream = request.into_writer();
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n: connected\n\n")?;
+        stream.flush()?;
         return updates.send_next(&mut stream, if site { root } else { &file }, revision);
     }
     let Some(file) = safe_file(root, target) else {
-        stream.write_all(
-            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )?;
-        return Ok(());
+        return request.respond(Response::empty(404));
     };
     if !clean.ends_with('/')
         && !clean.ends_with("/index.html")
@@ -590,11 +551,10 @@ fn respond(
         let query = target
             .split_once('?')
             .map_or(String::new(), |(_, query)| format!("?{query}"));
-        write!(
-            stream,
-            "HTTP/1.1 301 Moved Permanently\r\nLocation: {clean}/{query}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        )?;
-        return Ok(());
+        let Ok(location) = Header::from_bytes("Location", format!("{clean}/{query}")) else {
+            return request.respond(Response::empty(400));
+        };
+        return request.respond(Response::empty(301).with_header(location));
     }
     let html = file
         .extension()
@@ -606,39 +566,42 @@ fn respond(
         RELOAD.replace("__REVISION__", &format!("\"{revision}\""))
     });
     let mut body = fs::read(&file)?;
-    let etag = hash(&body);
+    let etag = format!("\"{}\"", hash(&body));
     let cache = if html {
         "no-cache"
     } else {
         cache_policy(root, &file)
     };
-    if !html && etag_matches(&request, &etag) {
-        return write!(
-            stream,
-            "HTTP/1.1 304 Not Modified\r\nETag: \"{etag}\"\r\nCache-Control: {cache}\r\nConnection: close\r\n\r\n"
+    let cache_header = header("Cache-Control", cache);
+    let etag_header = header("ETag", &etag);
+    if !html
+        && request
+            .headers()
+            .iter()
+            .any(|h| h.field.equiv("If-None-Match") && etag_matches(h.value.as_str(), &etag))
+    {
+        return request.respond(
+            Response::empty(304)
+                .with_header(etag_header)
+                .with_header(cache_header),
         );
     }
-    let mut content_length = body.len();
     if let Some(script) = script {
-        content_length += script.len();
-        if method == "GET" {
-            let index = body
-                .windows(7)
-                .rposition(|b| b.eq_ignore_ascii_case(b"</body>"))
-                .unwrap_or(body.len());
-            body.splice(index..index, script.bytes());
-        }
+        let index = body
+            .windows(7)
+            .rposition(|b| b.eq_ignore_ascii_case(b"</body>"))
+            .unwrap_or(body.len());
+        body.splice(index..index, script.bytes());
     }
     let mime = mime_guess::from_path(&file).first_or_octet_stream();
-    write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nETag: \"{etag}\"\r\nCache-Control: {cache}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
-        content_length
-    )?;
-    if method == "GET" {
-        stream.write_all(&body)?;
-    }
-    Ok(())
+    request.respond(
+        Response::from_data(body)
+            .with_chunked_threshold(usize::MAX)
+            .with_header(header("Content-Type", mime.as_ref()))
+            .with_header(header("X-Content-Type-Options", "nosniff"))
+            .with_header(etag_header)
+            .with_header(cache_header),
+    )
 }
 
 #[cfg(test)]
@@ -657,14 +620,8 @@ mod tests {
         for file in ["/site/index.html", "/site/_shared/typst/latest/theme.css"] {
             assert_eq!(cache_policy(root, Path::new(file)), "no-cache");
         }
-        assert!(etag_matches(
-            "GET / HTTP/1.1\r\nIf-None-Match: W/\"abc\", \"def\"\r\n",
-            "abc"
-        ));
-        assert!(!etag_matches(
-            "GET / HTTP/1.1\r\nIf-None-Match: \"other\"\r\n",
-            "abc"
-        ));
+        assert!(etag_matches("W/\"abc\", \"def\"", "\"abc\""));
+        assert!(!etag_matches("\"other\"", "\"abc\""));
     }
 
     #[test]
