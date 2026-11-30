@@ -330,6 +330,7 @@ mod tests {
             r"C:\Users\张 三\AppData\Local\cmrak\assets\v1\style.css",
             r"\\?\C:\Users\张 三\AppData\Local\cmrak\assets\v1\style.css",
             r"\\server\profiles\张 三\Local\cmrak\assets\v1\style.css",
+            r"\\?\UNC\server\profiles\张 三\Local\cmrak\assets\v1\style.css",
         ] {
             let url = file_url(Path::new(path)).unwrap();
             assert_eq!(url.scheme(), "file");

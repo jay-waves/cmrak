@@ -322,7 +322,7 @@ impl Attachments {
 
 // Resolve the nearest existing ancestor before restoring missing components.
 // A dangling symlink must fail rather than become an unchecked lexical path.
-fn resolve_missing_link(path: &Path) -> std::io::Result<PathBuf> {
+pub(crate) fn resolve_missing_link(path: &Path) -> std::io::Result<PathBuf> {
     let mut ancestor = path;
     let mut missing = Vec::new();
     loop {

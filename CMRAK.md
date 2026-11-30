@@ -119,13 +119,15 @@ preserved. Do not transplant ypst's sparse anchor injection: cmrak already
 gets source positions from its parser event stream.
 
 Resource paths are resolved relative to input, canonicalized, and checked
-against the compilation root. Site mode rewrites Markdown links without
-recursively compiling notes; supported code links are compiled as literal
-highlighted text and reused by canonical path. Typst links use the same page
-URLs, with output left to the Typst compiler. Direct Typst compilation and
-preview requests return successfully without writing output. Compilation
-failures preserve existing output. Diagnostics use one-based line and column
-positions.
+against the compilation root. Site mode resolves paths again after decoding
+file URLs because Windows file URLs omit the verbatim path prefix. Missing
+link targets are resolved through their nearest existing ancestor. Site mode
+rewrites Markdown links without recursively compiling notes. Supported code
+links are compiled as literal highlighted text and reused by canonical path.
+Typst links use the same page URLs, with output left to the Typst compiler.
+Direct Typst compilation and preview requests return successfully without
+writing output. Compilation failures preserve existing output. Diagnostics use
+one-based line and column positions.
 
 ## Preview and release workflows
 

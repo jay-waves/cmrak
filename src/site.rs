@@ -36,6 +36,10 @@ pub(crate) fn rewrite(
             let url =
                 url::Url::parse(&original.replace("&amp;", "&")).map_err(|e| e.to_string())?;
             let source = url.to_file_path().map_err(|_| "invalid local URL")?;
+            // Decoding a file URL can drop the Windows verbatim path prefix.
+            // Resolve the path again, including links to pages yet to be built.
+            let source = crate::document::resolve_missing_link(&source)
+                .map_err(|e| format!("cannot resolve resource {}: {e}", source.display()))?;
             let destination = if source.starts_with(&shared) || source.starts_with(&site) {
                 source.clone()
             } else if source == input {
@@ -345,6 +349,39 @@ mod tests {
             b"image"
         );
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn site_rebases_resources_after_a_verbatim_path_url_round_trip() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("a".repeat(140)).join("b".repeat(140));
+        let site = temp.path().join("site");
+        fs::create_dir_all(&root).unwrap();
+        let root = dunce::canonicalize(root).unwrap();
+        let image = root.join("pic.png");
+        fs::write(&image, b"image").unwrap();
+        let decoded = assets::file_url(&image).unwrap().to_file_path().unwrap();
+        assert_ne!(decoded, image);
+
+        let input = root.join("note.md");
+        fs::write(&input, "![image](pic.png)\n\n[next](next.md#part)").unwrap();
+        let args = crate::cli::parse([
+            "compile".to_owned(),
+            input.to_str().unwrap().into(),
+            "--root".into(),
+            root.to_str().unwrap().into(),
+            "--site-root".into(),
+            site.to_str().unwrap().into(),
+        ])
+        .unwrap()
+        .unwrap();
+        crate::document::compile(&args).unwrap();
+        let html = fs::read_to_string(&args.output).unwrap();
+        assert!(html.contains("src=\"../pic.png\""));
+        assert!(html.contains("href=\"../next.md/index.html#part\""));
+        assert_eq!(fs::read(site.join("pic.png")).unwrap(), b"image");
+    }
+
     #[test]
     fn site_preserves_layout_and_reuses_shared_resources() {
         let temp = tempfile::tempdir().unwrap();
