@@ -1,7 +1,3 @@
-import * as chartist from 'chartist';
-import * as essentials from '@chartist-js/essentials';
-import * as chartistServer from 'chartist/server';
-import { parseHTML } from 'linkedom/worker';
 import katex from 'katex';
 import { highlightSource, rawLanguage } from '../raw/raw-highlight.mjs';
 import { render } from 'pele';
@@ -45,22 +41,4 @@ globalThis.renderFragment = (kind, source, language, index) => {
       ? `\u001e${JSON.stringify({ line, column, source })}` : '';
     return { error: `${prefix}${formatted}${location}` };
   }
-};
-
-globalThis.__vizChartist = chartist;
-globalThis.__vizEssentials = essentials;
-globalThis.__vizChartistServer = chartistServer;
-globalThis.prepareViz = index => {
-  const { document } = parseHTML('<!doctype html><html><body></body></html>');
-  globalThis.document = document;
-  const container = document.createElement('div');
-  container.id = `viz-${index}`;
-  document.body.append(container);
-  return container;
-};
-
-globalThis.runViz = (render, container) => {
-  const result = render(container);
-  if (result && typeof result.then === 'function') throw new Error('viz default export must be synchronous');
-  return container.innerHTML;
 };

@@ -9,7 +9,7 @@ shared terms belong in [GLOSSARY.md](GLOSSARY.md).
 | --- | --- |
 | `src/` | Rust CLI, parsing, rendering orchestration, assets, and preview |
 | `web/markdown/` | Markdown styling, navigation, and footnote interaction |
-| `web/charts/` | Chartist and Mermaid styles |
+| `web/charts/` | Mermaid styles |
 | `web/raw/` | Code highlighting adapters |
 | `web/runtime/` | Compile-time QuickJS render entry point and Intl polyfills |
 | `scripts/` | Asset generation and executable packaging |
@@ -20,10 +20,10 @@ shared terms belong in [GLOSSARY.md](GLOSSARY.md).
 | `fonts/` | Source font assets and licenses |
 
 Rust parses Markdown with pulldown-cmark. Embedded QuickJS executes KaTeX,
-highlight.js, Pele, MathJax, and Chartist at compilation time. Pele's math
+highlight.js, Pele, and MathJax at compilation time. Pele's math
 callback uses MathJax with the TeX font to supply SVG paths and label dimensions
-for both HTML compilation and standalone diagram export. Static output does not
-need rendering scripts; Chartist hydration explicitly adds browser code.
+for both HTML compilation and standalone diagram export. Static output
+requires no browser rendering scripts.
 Build inputs live under `web/`, not as parallel root-level copies.
 Generated filenames remain unchanged so consumers retain their asset paths.
 
@@ -52,7 +52,7 @@ Reuse the global Playwright installation and system Chrome specified in
 ## Resource pipeline
 
 `scripts/build-cmrak-assets.mjs` bundles the compile-time runtime, Intl
-polyfills, navigation, and browser Chartist runtime. It combines Markdown CSS,
+polyfills, and navigation. It combines Markdown CSS,
 adds chart styles and required fonts/licenses, and computes a content version.
 `build.rs` embeds generated assets into Rust. Code uses Monaspace Neon at 13px;
 standalone output uses its CDN font with local fallbacks. KaTeX CSS and fonts
@@ -60,31 +60,16 @@ are included only when needed.
 
 Site resources live under `_shared/cmrak/<content-version>/`. Identical assets
 are reused; missing or corrupt ones are repaired without removing unrelated
-files. Hydration modules are content-addressed. Preview serves these assets
+files. Preview serves these assets
 with long-lived caching and ordinary files with ETag validation.
 
 ## Charts and parser integration
-
-Chartist is an active dependency and rendering feature. Preserve its renderer,
-module shims, CSS, import allowlist, hydration, and tests together.
-Chart modules render synchronously and should depend only on source and
-embedded data. Content changes invalidate cached results. Chart IDs depend on
-the declaration and occurrence count, so editing ordinary prose does not
-renumber charts; inserting an identical declaration can affect later duplicates.
-Chart errors point to their source node.
-
-Chart CSS uses serif text, compact strokes, and Paul Tol Muted colors.
-Series can select `tol-muted-` classes with suffixes `indigo`, `cyan`,
-`teal`, `green`, `olive`, `sand`, `rose`, `wine`, `purple`, or `grey`.
-Use Chartist essentials layers for axis titles and value labels.
-Only the Chartist examples listed in README are current; legacy D3 examples
-are not evidence of supported imports.
 
 ### Local pulldown-cmark patch
 
 Based on crates.io pulldown-cmark 0.13.6 (MIT; upstream copyright and license preserved).
 
-The opt-in `cmrak-graphs` feature adds `mermaid` and `chartist` to raw HTML block opening detection in src/firstpass.rs. Their bodies therefore remain opaque until the matching closing tag, including blank lines and Markdown fences. Closing diagram tags match ASCII case-insensitively. Container termination semantics are unchanged. Missing-closing diagnostics remain the responsibility of cmrak. No global Cargo registry patch is used: only cmrak explicitly selects this path dependency and feature.
+The opt-in `cmrak-graphs` feature adds `mermaid` to raw HTML block opening detection in src/firstpass.rs. Mermaid blocks remain opaque until the matching closing tag, including blank lines and Markdown fences. Closing diagram tags match ASCII case-insensitively. Container termination semantics are unchanged. Missing-closing diagnostics remain the responsibility of cmrak. No global Cargo registry patch is used: only cmrak explicitly selects this path dependency and feature.
 
 ## Document behavior
 
@@ -133,9 +118,12 @@ one-based line and column positions.
 
 Preview compiles under the system temporary `cmrak-preview` directory.
 Processes in a project share assets, and file locks serialize compilation of
-the same input. SSE notifications carry optional fragments after successful
-compilation; revision polling detects other changes. The service is shared
-with ypst and remains active until stopped. A conflicting listener is an error.
+the same input. After `serve INPUT` publishes the HTML, it sends the server a loopback HTTP request with the page and optional fragment. The server reads that revision before
+serving the HTML and uses SSE to announce later revisions. The service is
+shared with ypst and remains active until stopped. Directory serving uses one
+revision for the whole site, kept in server memory. Rerun
+`serve --site-root` with the same directory and port to publish a new revision.
+A conflicting listener is an error.
 
 Branch pushes and manual workflow runs build Linux and Windows x64 rolling
 releases tagged `rolling-YYYYMMDD-<sha6>` using UTC date and commit prefix.

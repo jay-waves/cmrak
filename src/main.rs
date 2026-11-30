@@ -33,7 +33,7 @@ fn compile_svg_on_worker(arguments: &[String]) -> Result<(), String> {
   cmrak svg charts/flow.mmd
     Render Mermaid to charts/flow.svg.
 
-Accepts Mermaid .mmd files and Chartist .js modules. INPUT must be inside
+Accepts Mermaid .mmd files. INPUT must be inside
 --root (default: working directory). OUTPUT defaults to INPUT with .svg.
 Reads and writes files, with no stdin input. Stdout is empty on success.
 Errors go to stderr.
@@ -65,25 +65,17 @@ Errors go to stderr.
         return Err("output would overwrite the input".into());
     }
     let extension = input.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+    if !extension.eq_ignore_ascii_case("mmd") {
+        return Err("cmrak svg accepts Mermaid .mmd input files".into());
+    }
     let source =
         fs::read_to_string(&input).map_err(|e| format!("cannot read {}: {e}", input.display()))?;
-    let svg = match extension.to_ascii_lowercase().as_str() {
-        "mmd" => cmrak::engine::Engine::default()
-            .render("diagram", &source, "", 0)
-            .map_err(|e| format!("Mermaid: {e}"))?
-            .ok_or("Mermaid returned no SVG")?,
-        "js" => cmrak::engine::Engine::default()
-            .render_chart_svg(&source)
-            .map_err(|e| format!("Chartist: {e}"))?,
-        _ => return Err("cmrak svg accepts only .mmd and .js input files".into()),
-    };
-
+    let svg = cmrak::engine::Engine::default()
+        .render("diagram", &source, "", 0)
+        .map_err(|e| format!("Mermaid: {e}"))?
+        .ok_or("Mermaid returned no SVG")?;
     // Standalone SVGs cannot inherit the HTML document's theme.
-    let svg = if extension.eq_ignore_ascii_case("mmd") {
-        svg.replacen("style=\"", "style=\"color-scheme:light dark;--pele-bg:light-dark(#fdfdfc,#212830);--pele-fg:light-dark(#363733,#f0f6fc);--pele-muted:light-dark(#73746e,#9198a1);--pele-line:light-dark(#73746e,#9198a1);--pele-surface:light-dark(#f4f5f4,#262c36);--pele-surface-alt:light-dark(#e9ecea,#3d444d);--pele-border:light-dark(#73746e,#9198a1);--pele-accent:light-dark(#777c78,#478be6);", 1)
-    } else {
-        svg
-    };
+    let svg = svg.replacen("style=\"", "style=\"color-scheme:light dark;--pele-bg:light-dark(#fdfdfc,#212830);--pele-fg:light-dark(#363733,#f0f6fc);--pele-muted:light-dark(#73746e,#9198a1);--pele-line:light-dark(#73746e,#9198a1);--pele-surface:light-dark(#f4f5f4,#262c36);--pele-surface-alt:light-dark(#e9ecea,#3d444d);--pele-border:light-dark(#73746e,#9198a1);--pele-accent:light-dark(#777c78,#478be6);", 1);
     // Replace only after a complete write; preserve existing output on failure
     // and do not follow output hard links when writing SVG bytes.
     let output = std::path::absolute(&output).map_err(|e| e.to_string())?;
@@ -115,7 +107,9 @@ const SERVE_HELP: &str = r#"Usage: cmrak serve INPUT [--root DIR] [--fragment FR
 
   cmrak serve --site-root _site --port 8766
     Serve existing files over HTTP on 127.0.0.1. The server stays in the
-    foreground until Ctrl+C. The startup URL and directory go to stderr.
+    foreground until Ctrl+C. After updating the site, rerun this command with
+    the same directory and port to reload open pages once and exit.
+    The startup URL and directory go to stderr. A reload prints the URL to stdout.
     Defaults are the working directory and port 8765.
 
 Both modes take arguments and files, with no stdin input.
@@ -271,11 +265,6 @@ mod tests {
                         "sequence.mmd",
                         "sequenceDiagram\n Alice->>Bob: Hello\n",
                         "Alice",
-                    ),
-                    (
-                        "chart.js",
-                        include_str!("../examples/viz/bars.js"),
-                        "ct-bar",
                     ),
                 ] {
                     let input = temp.path().join(name);

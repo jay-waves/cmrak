@@ -33,7 +33,6 @@ body { margin: 0; background: var(--md-bg); }
 #content figure.graph-figure { box-sizing: border-box; display: table; width: min(100%, var(--viz-width, 640px)); max-width: 100%; margin: 1.75rem auto; }
 #content .graph-figure .diagram { margin: 0; }
 #content .graph-figure .diagram > svg { width: 100%; }
-#content .graph-figure .viz { width: 100%; margin: 0; }
 /* Numbered summaries are the no-script fallback. With JS, use only inline references. */
 #content details.inline-footnote > summary { cursor: pointer; }
 #content details.inline-footnote:not([open]) > .note-content { display: none; }
@@ -121,7 +120,7 @@ body { margin: 0; background: var(--md-bg); }
   #content table th { border-block-end: 1px solid var(--md-border); }
   #content table tr { break-inside: avoid; }
 
-  #content :is(figure, .diagram, .viz, .katex-display) { break-inside: avoid; }
+  #content :is(figure, .diagram, .katex-display) { break-inside: avoid; }
   #content figure, #content figure.graph-figure { margin: 1rem auto; }
   #content figure img { border-radius: .2rem; }
   #content :is(figcaption, table caption) {

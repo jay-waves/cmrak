@@ -230,44 +230,31 @@ impl Renderer<'_> {
                             CodeBlockKind::Fenced(s) => s.as_ref(),
                             CodeBlockKind::Indented => "",
                         };
-                        if info.split_whitespace().next() == Some("mermaid") {
+                        let language = info.split_whitespace().next().unwrap_or("");
+                        let id = if language == "mermaid" {
                             let warning = self.diag(
                                 offset,
                                 "mermaid code fences are deprecated; use <mermaid> instead".into(),
                             );
                             self.warnings.push(warning);
-                        }
-                        let id =
-                            if matches!(info.split_whitespace().next(), Some("mermaid" | "viz")) {
-                                self.graph_ids.for_identity(format!(
-                                    "fence:{}\n{}",
-                                    info.trim(),
-                                    text.trim()
-                                ))
-                            } else {
-                                cursor
-                            };
-                        let language = info.split_whitespace().next().unwrap_or("");
+                            self.graph_ids.for_identity(format!(
+                                "fence:{}\n{}",
+                                info.trim(),
+                                text.trim()
+                            ))
+                        } else {
+                            cursor
+                        };
                         if !language.is_empty()
-                            && !matches!(
-                                language,
-                                "mermaid" | "viz" | "math" | "text" | "plaintext"
-                            )
+                            && !matches!(language, "mermaid" | "math" | "text" | "plaintext")
                             && matches!(self.engine.render("code", &text, language, id), Ok(None))
                         {
                             let warning = self.diag(offset, format!("unknown highlight.js language {language:?}; displaying plain text"));
                             self.warnings.push(warning);
                         }
-                        let result = fragments::render_code_block(
-                            info,
-                            &text,
-                            self.engine,
-                            self.attachments,
-                            id,
-                            false,
-                        );
+                        let result = fragments::render_code_block(info, &text, self.engine, id);
                         let result = if !language.is_empty()
-                            && !matches!(language, "mermaid" | "viz" | "math")
+                            && !matches!(language, "mermaid" | "math")
                         {
                             match result {
                                 Err(message) => {

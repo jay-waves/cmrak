@@ -169,24 +169,6 @@ pub fn stylesheet_for_math(
     Ok(links)
 }
 
-pub fn viz_stylesheet(standalone: bool, directory: Option<&Path>) -> Result<String, String> {
-    if standalone {
-        return Ok(format!(
-            "<style>{}</style>",
-            include_str!("../generated/chartist.css")
-        ));
-    }
-    let directory = directory
-        .map(Path::to_path_buf)
-        .map_or_else(shared_base, Ok)?;
-    let path = dunce::canonicalize(directory.join(VERSION.trim()).join("chartist.css"))
-        .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "<link rel=\"stylesheet\" href=\"{}\">",
-        escape(file_url(&path)?.as_str())
-    ))
-}
-
 pub fn mermaid_stylesheet(standalone: bool, directory: Option<&Path>) -> Result<String, String> {
     if standalone {
         return Ok(format!(
@@ -202,55 +184,6 @@ pub fn mermaid_stylesheet(standalone: bool, directory: Option<&Path>) -> Result<
     Ok(format!(
         "<link rel=\"stylesheet\" href=\"{}\">",
         escape(file_url(&path)?.as_str())
-    ))
-}
-
-pub fn viz_runtime(
-    standalone: bool,
-    directory: Option<&Path>,
-    site: bool,
-) -> Result<String, String> {
-    let source = if standalone {
-        data_url(include_bytes!("../generated/viz.js"), "text/javascript")
-    } else {
-        let directory = directory
-            .map(Path::to_path_buf)
-            .map_or_else(shared_base, Ok)?;
-        file_url(
-            &dunce::canonicalize(directory.join(VERSION.trim()).join("viz.js"))
-                .map_err(|e| e.to_string())?,
-        )?
-        .to_string()
-    };
-    let module_url = |name: &str, bytes: &[u8]| -> Result<String, String> {
-        if !site {
-            Ok(data_url(bytes, "text/javascript"))
-        } else {
-            let directory = directory
-                .map(Path::to_path_buf)
-                .map_or_else(shared_base, Ok)?;
-            Ok(file_url(
-                &dunce::canonicalize(directory.join(VERSION.trim()).join(name))
-                    .map_err(|e| e.to_string())?,
-            )?
-            .to_string())
-        }
-    };
-    let module = module_url(
-        "chartist-module.js",
-        include_bytes!("../generated/chartist-module.js"),
-    )?;
-    let server = module_url(
-        "chartist-server-module.js",
-        include_bytes!("../generated/chartist-server-module.js"),
-    )?;
-    let essentials = module_url(
-        "chartist-essentials-module.js",
-        include_bytes!("../generated/chartist-essentials-module.js"),
-    )?;
-    Ok(format!(
-        "<script src=\"{}\"></script><script type=\"importmap\">{{\"imports\":{{\"chartist\":\"{module}\",\"chartist/server\":\"{server}\",\"@chartist-js/essentials\":\"{essentials}\"}}}}</script>",
-        escape(&source)
     ))
 }
 

@@ -1254,7 +1254,7 @@ impl<'a, 'b> FirstPass<'a, 'b> {
                 break;
             }
 
-            let closes = if cfg!(feature = "cmrak-graphs") && matches!(html_end_tag, "</mermaid>" | "</chartist>") {
+            let closes = if cfg!(feature = "cmrak-graphs") && html_end_tag == "</mermaid>" {
                 bytes[line_start_ix..ix].windows(html_end_tag.len()).any(|part| part.eq_ignore_ascii_case(html_end_tag.as_bytes()))
             } else {
                 self.text[line_start_ix..ix].contains(html_end_tag)
@@ -2186,13 +2186,10 @@ fn scan_paragraph_interrupt_no_table(
 fn get_html_end_tag(text_bytes: &[u8]) -> Option<&'static str> {
     // cmrak treats diagram bodies as opaque source, just like <pre>.
     #[cfg(feature = "cmrak-graphs")]
-    for (name, closing) in [(b"mermaid".as_slice(), "</mermaid>"), (b"chartist".as_slice(), "</chartist>")] {
-        if text_bytes.len() >= name.len()
-            && text_bytes[..name.len()].eq_ignore_ascii_case(name)
-            && text_bytes.get(name.len()).map_or(true, |&b| is_ascii_whitespace(b) || b == b'>')
-        {
-            return Some(closing);
-        }
+    if text_bytes.get(..7).is_some_and(|name| name.eq_ignore_ascii_case(b"mermaid"))
+        && text_bytes.get(7).map_or(true, |&b| is_ascii_whitespace(b) || b == b'>')
+    {
+        return Some("</mermaid>");
     }
     static BEGIN_TAGS: &[&[u8]; 4] = &[b"pre", b"style", b"script", b"textarea"];
     static ST_BEGIN_TAGS: &[&[u8]; 3] = &[b"!--", b"?", b"![CDATA["];

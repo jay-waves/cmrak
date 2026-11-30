@@ -12,11 +12,9 @@
 | fragment | A URL target following #; --fragment accepts it with or without #. |
 | L<number> | Source-line navigation, such as L42, resolved to the nearest preceding Markdown block in the compiled input. |
 | data-line | The one-based source start line attached to a rendered block. |
-| Chartist | The supported JavaScript chart library and chartist HTML-tag renderer. |
 | Mermaid | Diagram syntax accepted through tags, fences, and .mmd files. |
 | Pele | The compile-time Mermaid rendering implementation. |
 | QuickJS | The embedded JavaScript engine used at compilation time. |
-| hydration | Optional browser interaction exported as hydrate(container) by a chart module. |
 | generated assets | Rebuildable, untracked bundles under generated/, embedded into the executable. |
 | content version | Asset-content hash used for shared resource paths and cache reuse. |
 | rolling release | A date/commit-tagged build publication, distinct from package version 0.5.0. |

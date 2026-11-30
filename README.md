@@ -1,7 +1,7 @@
 # cmrak
 
 A standalone Markdown-to-HTML compiler. cmrak renders math, highlighted code,
-Mermaid diagrams, and Chartist charts during compilation. The executable needs
+and Mermaid diagrams during compilation. The executable needs
 neither Node.js nor a backend service at runtime.
 
 ## Install or update
@@ -36,7 +36,7 @@ cmrak compile note.md output.html --root .
 cmrak compile note.md --site-root _site
 cmrak compile main.c main.html
 cmrak svg charts/flow.mmd
-cmrak svg charts/sales.js charts/sales.svg --root .
+cmrak svg charts/flow.mmd output.svg --root .
 ```
 
 The default output is a same-named `.html` file. `compile` may be omitted;
@@ -45,7 +45,7 @@ Recognized code files are highlighted as literal text, without executing their
 Markdown or HTML. Unknown extensions use Markdown parsing. HTML input requires
 a different output path.
 
-Standalone output embeds CSS, local images, and required math/chart resources.
+Standalone output embeds CSS, local images, and required math and diagram resources.
 Its code font loads from jsDelivr, with local monospace fallbacks. Remote images
 retain their URLs. Site mode writes paths such as
 `_site/notes/topic.md/index.html`, copies attachments, and shares resources.
@@ -72,16 +72,18 @@ cmrak stop
 ```
 
 `serve INPUT` compiles once, prints a preview URL, and starts or reuses the
-background service on `127.0.0.1:8765`, shared with ypst. Invoke it again after
-edits; open pages reload after successful compilation. Failed compilation sends
-no notification. This form chooses its own output location and does not accept
-an output path, `--site-root`, or `--standalone`.
+background service on `127.0.0.1:8765`, shared with ypst. Rerun `serve INPUT`
+after edits to reload open previews after successful compilation. Failed
+compilation sends no notification. This form chooses its own output location
+and does not accept an output path, `--site-root`, or `--standalone`.
 
 Editors pass command-line arguments and read stdout, stderr, and the exit status
 for each invocation. Compiling on demand avoids a long-lived compiler control
-protocol and the need to watch referenced files such as images and chart scripts.
+protocol and the need to watch referenced files such as images and Mermaid diagrams.
 
-Directory serving runs in the foreground until Ctrl+C.
+Directory serving runs in the foreground until Ctrl+C. After updating the files,
+rerun `serve --site-root` with the same directory and port to reload open pages
+once. The second command prints the URL and exits.
 
 Generated HTML pages use a `MD` browser tab icon.
 
@@ -107,38 +109,22 @@ for about 220 ppi at the A4 content width. Screen images retain their original
 sources. Vector images, responsive image sources, and cross-origin images use
 the browser's own print behavior.
 
-## Math and charts
+## Math and diagrams
 
 Use `$…$` or `$$…$$` for math. Headings collapse and footnotes expand.
-Chart tags must occupy their own Markdown block and include closing tags:
+Mermaid tags must occupy their own Markdown block and include closing tags:
 
 ```html
 <mermaid src="flow.mmd" caption="Flow"></mermaid>
-
-<chartist src="chart.js" width="75%" caption="Values"></chartist>
 ```
 
 Mermaid also supports inline tag bodies and fenced `mermaid` blocks.
 Use `$$...$$` for TeX in supported diagram labels, such as
 `A["$$x^2$$"]` in a flowchart. Expressions that cannot be typeset display
 as source text.
-Chartist remains supported. Its JavaScript modules may import `chartist`,
-`chartist/server`, and `@chartist-js/essentials`:
-
-```js
-import { lineChartConfig } from 'chartist';
-import { toScene, renderToString } from 'chartist/server';
-
-export default function render(container) {
-  const config = lineChartConfig({ labels: ['A', 'B'], series: [[1, 3]] });
-  container.innerHTML = renderToString(toScene(config, { width: 600, height: 300 }));
-}
-```
-
-Rendering is synchronous and cached by script content; avoid time-dependent or
-random output. Optional `hydrate(container)` adds browser interaction.
-See `examples/viz/bars.js`, `line.js`, `pie.js`, and `interactive-bars.js`.
-Standalone SVG compilation accepts only `.mmd` and `.js` inputs.
+Standalone SVG compilation accepts Mermaid `.mmd` files. To keep a Chartist
+figure in an existing document, export it to SVG or PNG and reference it as
+a Markdown image.
 
 ## GitHub Actions
 

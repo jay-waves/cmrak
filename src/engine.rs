@@ -1,14 +1,11 @@
-use rquickjs::{CatchResultExt, Context, Function, Module, Object, Runtime};
-use std::cell::{Cell, OnceCell};
+use rquickjs::{CatchResultExt, Context, Function, Object, Runtime};
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
 
 type FragmentKey = (String, String, String, usize);
 type FragmentCache = RenderCache<FragmentKey, Option<String>>;
 static SHARED_FRAGMENTS: OnceLock<Mutex<FragmentCache>> = OnceLock::new();
-type VizCache = RenderCache<(String, usize), (String, bool)>;
-static SHARED_VIZ: OnceLock<Mutex<VizCache>> = OnceLock::new();
-
 // One process-wide cache per result type. Evict the least recently used entry
 // until both the byte budget and entry budget are satisfied.
 struct RenderCache<K, V> {
@@ -45,7 +42,7 @@ impl<K: PartialEq, V> RenderCache<K, V> {
 }
 
 #[derive(Default)]
-pub struct Engine(OnceCell<Result<Renderer, String>>, Cell<u64>);
+pub struct Engine(OnceCell<Result<Renderer, String>>);
 
 struct Renderer {
     context: Context,
@@ -64,26 +61,6 @@ impl Renderer {
                 .catch(&ctx)
                 .map_err(|e| format!("cannot initialize embedded renderers: {e}"))
         })?;
-        for (name, source) in [
-            ("chartist", include_str!("../generated/chartist-module.js")),
-            (
-                "chartist/server",
-                include_str!("../generated/chartist-server-module.js"),
-            ),
-            (
-                "@chartist-js/essentials",
-                include_str!("../generated/chartist-essentials-module.js"),
-            ),
-        ] {
-            context
-                .with(|ctx| {
-                    Module::declare(ctx.clone(), name, source)?
-                        .eval()?
-                        .1
-                        .finish::<()>()
-                })
-                .map_err(|e| format!("cannot initialize {name} module: {e}"))?;
-        }
         Ok(Self {
             context,
             _runtime: runtime,
@@ -115,70 +92,6 @@ impl Renderer {
 }
 
 impl Engine {
-    pub fn render_chart_svg(&self, source: &str) -> Result<String, String> {
-        let (markup, _) = self.viz(source, 0)?;
-        let start = markup
-            .find("<svg")
-            .ok_or("Chartist did not render an SVG")?;
-        let end = markup
-            .rfind("</svg>")
-            .ok_or("Chartist returned invalid SVG")?
-            + "</svg>".len();
-        let svg = &markup[start..end];
-        // The asset builder already includes the chart theme in this stylesheet.
-        let styles = include_str!("../generated/chartist.css");
-        let insert = svg.find('>').ok_or("Chartist returned invalid SVG")? + 1;
-        Ok(format!(
-            "{}<style>{}</style>{}",
-            &svg[..insert],
-            styles.replace("</style", "<\\/style"),
-            &svg[insert..]
-        ))
-    }
-
-    pub fn viz(&self, source: &str, index: usize) -> Result<(String, bool), String> {
-        let key = (source.to_owned(), index);
-        let shared = SHARED_VIZ.get_or_init(|| Mutex::new(RenderCache::new()));
-        if let Some(value) = shared.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-            return Ok(value.clone());
-        }
-        let renderer = self
-            .0
-            .get_or_init(Renderer::new)
-            .as_ref()
-            .map_err(Clone::clone)?;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        renderer
-            ._runtime
-            .set_interrupt_handler(Some(Box::new(move || {
-                std::time::Instant::now() >= deadline
-            })));
-        let serial = self.1.get();
-        self.1.set(serial.wrapping_add(1));
-        let result = renderer.context.with(|ctx| {
-            let result = (|| -> rquickjs::Result<(String, bool)> {
-                let prepare: Function = ctx.globals().get("prepareViz")?;
-                let container: Object = prepare.call((index as u32,))?;
-                let (module, promise) =
-                    Module::declare(ctx.clone(), format!("viz-module-{serial}"), source)?.eval()?;
-                promise.finish::<()>()?;
-                let render: Function = module.get("default")?;
-                let hydrate: Option<Function> = module.get("hydrate")?;
-                let run: Function = ctx.globals().get("runViz")?;
-                Ok((run.call((render, container))?, hydrate.is_some()))
-            })();
-            result
-                .catch(&ctx)
-                .map_err(|e| format!("viz rendering failed: {e}"))
-        });
-        renderer._runtime.set_interrupt_handler(None);
-        if let Ok(value) = &result {
-            let mut shared = shared.lock().unwrap_or_else(|e| e.into_inner());
-            shared.insert(key, value.clone(), source.len() + value.0.len());
-        }
-        result
-    }
-
     pub fn render(
         &self,
         kind: &str,
@@ -260,47 +173,6 @@ mod tests {
             .render("math", "unique_{renderer_initialization_test}", "", 0)
             .unwrap();
         assert!(matches!(engine.0.get(), Some(Ok(_))));
-    }
-
-    #[test]
-    fn chartist_examples_render() {
-        let engine = Engine::default();
-        assert!(
-            engine
-                .viz(include_str!("../examples/viz/bars.js"), 0)
-                .unwrap()
-                .0
-                .contains("ct-axis-title")
-        );
-        for source in [
-            include_str!("../examples/viz/bars.js"),
-            include_str!("../examples/viz/line.js"),
-            include_str!("../examples/viz/pie.js"),
-        ] {
-            assert!(engine.viz(source, 0).unwrap().0.contains("<svg"));
-        }
-    }
-
-    #[test]
-    fn chartist_interactive_example_preserves_hydration() {
-        let engine = Engine::default();
-        let (svg, interactive) = engine
-            .viz(include_str!("../examples/viz/interactive-bars.js"), 1)
-            .unwrap();
-        assert!(svg.contains("ct-bar"));
-        assert!(interactive);
-    }
-
-    #[test]
-    fn chartist_renders_svg_in_quickjs() {
-        let engine = Engine::default();
-        let source = r#"import { barChartConfig } from 'chartist';
-import { toScene, renderToString } from 'chartist/server';
-export default c => { c.innerHTML = renderToString(toScene(barChartConfig({labels:['A','B'],series:[[1,2]]}),{width:500,height:300})); };"#;
-        let (html, interactive) = engine.viz(source, 1).unwrap();
-        assert!(html.contains("<svg"));
-        assert!(html.contains("ct-bar"));
-        assert!(!interactive);
     }
 
     #[test]

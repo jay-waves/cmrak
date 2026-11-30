@@ -110,27 +110,6 @@ impl Attachments {
         }
     }
 
-    pub(crate) fn chart_module(&self, source: &str) -> Result<String, String> {
-        use sha2::{Digest, Sha256};
-        let Some(site) = &self.site_root else {
-            return Ok(assets::data_url(source.as_bytes(), "text/javascript"));
-        };
-        let mut directory = site.clone();
-        for component in ["_shared", "cmrak", "charts"] {
-            directory.push(component);
-            fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-            directory = dunce::canonicalize(directory).map_err(|e| e.to_string())?;
-            if !directory.starts_with(site) {
-                return Err("chart assets directory is outside site root".into());
-            }
-        }
-        let path = directory.join(format!("{:x}.mjs", Sha256::digest(source.as_bytes())));
-        if fs::read(&path).ok().as_deref() != Some(source.as_bytes()) {
-            assets::atomic_write(&path, source.as_bytes())?;
-        }
-        Ok(assets::file_url(&dunce::canonicalize(path).map_err(|e| e.to_string())?)?.to_string())
-    }
-
     pub(crate) fn code_link(
         &self,
         original: &str,
@@ -484,18 +463,8 @@ pub(crate) fn compile_document(
     let stylesheet =
         assets::stylesheet_for_math(args.standalone, asset_dir, body.contains("class=\"katex"))
             .map_err(failure)?;
-    let viz_style = if body.contains("<div class=\"viz\"") {
-        assets::viz_stylesheet(args.standalone, asset_dir).map_err(failure)?
-    } else {
-        String::new()
-    };
     let mermaid_style = if body.contains("class=\"diagram\"") {
         assets::mermaid_stylesheet(args.standalone, asset_dir).map_err(failure)?
-    } else {
-        String::new()
-    };
-    let viz_runtime = if body.contains("<script type=\"module\">") {
-        assets::viz_runtime(args.standalone, asset_dir, site_assets.is_some()).map_err(failure)?
     } else {
         String::new()
     };
@@ -523,7 +492,7 @@ pub(crate) fn compile_document(
         )
     };
     let html = format!(
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"cmrak {}\"><title>{}</title>\n{favicon}{stylesheet}\n{viz_style}\n{mermaid_style}\n{viz_runtime}\n</head><body><main id=\"content\">\n{body}</main>{navigation}</body></html>\n",
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"cmrak {}\"><title>{}</title>\n{favicon}{stylesheet}\n{mermaid_style}\n</head><body><main id=\"content\">\n{body}</main>{navigation}</body></html>\n",
         env!("CARGO_PKG_VERSION"),
         escape(title),
         favicon = include_str!("../web/favicon.html"),
@@ -620,7 +589,7 @@ mod tests {
 
             // These sequences must remain literal source, never Markdown,
             // attachment references, math, scripts, or executable diagrams.
-            let literal = "# heading\n![image](missing.png)\n$\\invalidcommand$\n```mermaid\ninvalid graph\n```\n<script>alert('x')</script>\n<chartist src=\"missing.js\"></chartist>\n";
+            let literal = "# heading\n![image](missing.png)\n$\\invalidcommand$\n```mermaid\ninvalid graph\n```\n<script>alert('x')</script>\n";
             fs::write(&args.input, literal).unwrap();
             compile(&args).unwrap();
             let html = fs::read_to_string(&args.output).unwrap();
@@ -634,7 +603,6 @@ mod tests {
             assert!(!body.contains("<script>"));
             assert!(!body.contains("<img"));
             assert!(!body.contains("<h1"));
-            assert!(!body.contains("<chartist"));
             assert!(body.contains("missing.png"));
             assert!(body.contains("&lt;"));
 
@@ -653,13 +621,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
         let input = root.join("note.md");
-        let chart = root.join("chart.js");
-        fs::write(&input, "<chartist src=\"chart.js\"></chartist>\n\n$x^2$\n").unwrap();
-        fs::write(
-            &chart,
-            "export default c => { c.innerHTML = '<svg><text>first</text></svg>'; }",
-        )
-        .unwrap();
+        let chart = root.join("flow.mmd");
+        fs::write(&input, "<mermaid src=\"flow.mmd\"></mermaid>\n\n$x^2$\n").unwrap();
+        fs::write(&chart, "flowchart LR\n first --> End").unwrap();
         let args = Args {
             allow_missing_images: false,
             site_root: None,
@@ -676,11 +640,7 @@ mod tests {
         compile_document(&args, &engine, dependencies.clone()).unwrap();
         assert!(dependencies.borrow().contains(&chart));
         assert!(fs::read_to_string(&args.output).unwrap().contains("first"));
-        fs::write(
-            &chart,
-            "export default c => { c.innerHTML = '<svg><text>second</text></svg>'; }",
-        )
-        .unwrap();
+        fs::write(&chart, "flowchart LR\n second --> End").unwrap();
         compile_document(&args, &engine, Rc::default()).unwrap();
         assert!(fs::read_to_string(&args.output).unwrap().contains("second"));
         fs::remove_file(&chart).unwrap();
@@ -916,11 +876,6 @@ mod tests {
     fn graph_tags_and_mermaid_fence_warning() {
         let temp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(temp.path()).unwrap();
-        fs::write(
-            root.join("chart.js"),
-            "import { barChartConfig } from 'chartist'; import { toScene, renderToString } from 'chartist/server'; export default c => { c.innerHTML = renderToString(toScene(barChartConfig({labels:['A'],series:[[1]]}),{width:500,height:300})); }",
-        )
-        .unwrap();
         fs::write(root.join("flow.mmd"), "flowchart LR\n A --> B\n").unwrap();
         let attachments = Attachments::new(
             &root.join("note.md"),
@@ -931,110 +886,14 @@ mod tests {
         )
         .unwrap();
         let engine = Engine::default();
-        let source = "<chartist src=\"chart.js\" width=\"75%\" caption=\"A &amp; B\"></chartist>\n\n<mermaid src=\"flow.mmd\" width=\"520px\" caption=\"Flow\"></mermaid>\n\n<mermaid>\nflowchart LR\n C --> D\n</mermaid>\n\n```mermaid\nflowchart LR\n X --> Y\n```\n";
+        let source = "<mermaid src=\"flow.mmd\" width=\"520px\" caption=\"Flow\"></mermaid>\n\n<mermaid>\nflowchart LR\n C --> D\n</mermaid>\n\n```mermaid\nflowchart LR\n X --> Y\n```\n";
         let mut warnings = Vec::new();
         let html = render_with_warnings(source, &engine, &attachments, &mut warnings).unwrap();
-        assert!(
-            html.contains("<figcaption>A &amp; B</figcaption>"),
-            "{html}"
-        );
         assert!(html.contains("<figcaption>Flow</figcaption>"));
-        assert!(html.contains("--viz-width:75%"));
         assert!(html.contains("--viz-width:520px"));
-        assert_eq!(html.matches("<svg").count(), 4);
+        assert_eq!(html.matches("<svg").count(), 3);
         assert_eq!(warnings.len(), 1);
-        assert_eq!(warnings[0].line, 10);
-    }
-
-    #[test]
-    fn viz_compiles_modules_and_preserves_interactive_code_only_when_requested() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(temp.path()).unwrap();
-        let input = root.join("note.md");
-        let output = root.join("note.html");
-        fs::write(root.join("chart.js"), r#"
-import { barChartConfig } from 'chartist';
-import { toScene, renderToString } from 'chartist/server';
-export default function(container) {
-  container.innerHTML = renderToString(toScene(barChartConfig({labels:['A','B','C'],series:[[1,2,3]]}), {width:300,height:100}));
-}
-"#).unwrap();
-        let mut args = crate::cli::parse(
-            [
-                input.to_str().unwrap(),
-                output.to_str().unwrap(),
-                "--standalone",
-            ]
-            .map(str::to_owned),
-        )
-        .unwrap()
-        .unwrap();
-        args.root = Some(temp.path().to_path_buf());
-        fs::write(&input, "```viz\nchart.js\n```\n").unwrap();
-        compile(&args).unwrap();
-        let html = fs::read_to_string(&output).unwrap();
-        assert!(html.contains("<svg"));
-        assert!(html.contains("ct-label"));
-        assert!(html.contains("ct-bar"));
-        assert!(!html.contains("<script type=\"module\""));
-        for (option, expected) in [("width=75%", "75%"), ("width=520px", "520px")] {
-            fs::write(&input, format!("```viz {option}\nchart.js\n```\n")).unwrap();
-            compile(&args).unwrap();
-            let sized = fs::read_to_string(&output).unwrap();
-            assert!(sized.contains(&format!("style=\"--viz-width:{expected}\"")));
-        }
-        for option in [
-            "width=0%",
-            "width=101%",
-            "width=5em",
-            "width=1px;width=2px",
-            "wide",
-        ] {
-            fs::write(&input, format!("```viz {option}\nchart.js\n```\n")).unwrap();
-            assert!(compile(&args).is_err(), "accepted {option}");
-        }
-        fs::write(&input, "```viz\nchart.js\n```\n").unwrap();
-        let script = fs::read_to_string(root.join("chart.js")).unwrap();
-        fs::write(
-            root.join("chart.js"),
-            format!("{script}\nexport function hydrate(container) {{}}"),
-        )
-        .unwrap();
-        compile(&args).unwrap();
-        let html = fs::read_to_string(&output).unwrap();
-        assert!(html.contains("type=\"importmap\""));
-        assert!(html.contains("type=\"module\""));
-        assert!(html.contains("--viz-accent-2:"));
-        assert!(!html.contains("file:///"));
-        args.standalone = false;
-        args.asset_dir = Some(root.join("shared"));
-        compile(&args).unwrap();
-        let html = fs::read_to_string(&output).unwrap();
-        assert!(html.contains("/viz.js\""));
-        assert!(html.contains("/chartist.css\""));
-        fs::write(
-            root.join("chart.js"),
-            "export default () => { throw Error('broken chart') }",
-        )
-        .unwrap();
-        let errors = compile(&args).unwrap_err();
-        assert_eq!(errors[0].line, 1);
-        assert!(errors[0].message.contains("broken chart"));
-        assert_eq!(fs::read_to_string(&output).unwrap(), html);
-        fs::write(root.join("chart.js"), "export default async () => {}").unwrap();
-        assert!(
-            compile(&args).unwrap_err()[0]
-                .message
-                .contains("synchronous")
-        );
-        fs::write(
-            root.join("chart.js"),
-            "import x from './other.js'; export default () => {}",
-        )
-        .unwrap();
-        assert!(compile(&args).is_err());
-        fs::write(&input, "```viz\nhttps://example.com/chart.js\n```\n").unwrap();
-        assert!(compile(&args).is_err());
+        assert_eq!(warnings[0].line, 8);
     }
 
     #[test]

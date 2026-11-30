@@ -101,13 +101,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn site_reuses_external_navigation_and_interactive_chart_modules() {
+    fn site_reuses_external_navigation() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let site = root.join("site");
-        fs::write(root.join("chart.js"), "import { axisTitle } from '@chartist-js/essentials'; export default c => { c.innerHTML = '<svg></svg>' }; export function hydrate(c) { c.dataset.ready = typeof axisTitle }").unwrap();
         for name in ["a.md", "b.md"] {
-            fs::write(root.join(name), "<chartist src=\"chart.js\"></chartist>\n").unwrap();
+            fs::write(root.join(name), "# Example").unwrap();
             let args = crate::cli::parse([
                 root.join(name).to_string_lossy().to_string(),
                 "--root".into(),
@@ -120,22 +119,8 @@ mod tests {
             crate::document::compile(&args).unwrap();
             let output = fs::read_to_string(site.join(name).join("index.html")).unwrap();
             assert!(output.contains("/navigation.js\""), "{output}");
-            assert!(output.contains("/chartist-module.js\""), "{output}");
-            assert!(output.contains("/chartist-server-module.js\""), "{output}");
-            assert!(
-                output.contains("/chartist-essentials-module.js\""),
-                "{output}"
-            );
-            assert!(output.contains("/charts/"), "{output}");
-            assert!(!output.contains("data:text/javascript;base64,"));
             assert!(!output.contains("file:///"));
         }
-        assert_eq!(
-            fs::read_dir(site.join("_shared/cmrak/charts"))
-                .unwrap()
-                .count(),
-            1
-        );
     }
 
     #[test]
