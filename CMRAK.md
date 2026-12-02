@@ -107,9 +107,11 @@ Resource paths are resolved relative to input, canonicalized, and checked
 against the compilation root. Site mode resolves paths again after decoding
 file URLs because Windows file URLs omit the verbatim path prefix. Missing
 link targets are resolved through their nearest existing ancestor. Site mode
-rewrites Markdown links without recursively compiling notes. Supported code
-links are compiled as literal highlighted text and reused by canonical path.
-Typst links use the same page URLs, with output left to the Typst compiler.
+checks each local attachment once per page build and replaces the site copy
+only when the source bytes differ. It rewrites Markdown links without
+recursively compiling notes. Supported code links are compiled as literal
+highlighted text and reused by canonical path. Typst links use the same page
+URLs, with output left to the Typst compiler.
 Direct Typst compilation and preview requests return successfully without
 writing output. Compilation failures preserve existing output. Diagnostics use
 one-based line and column positions.

@@ -1,6 +1,6 @@
 //! Materialize local references using the notebook's directory layout.
 use crate::assets;
-use std::{fs, path::Path};
+use std::{collections::HashSet, fs, path::Path};
 
 pub(crate) fn page_path(path: &Path) -> std::path::PathBuf {
     path.join("index.html")
@@ -24,6 +24,7 @@ pub(crate) fn rewrite(
     } else {
         None
     };
+    let mut checked_resources = HashSet::new();
     let mut error = None;
     let result = pattern.replace_all(html, |captures: &regex::Captures<'_>| {
         let original = &captures[0];
@@ -54,7 +55,8 @@ pub(crate) fn rewrite(
                 }) {
                     page_path(&target)
                 } else {
-                    if source.is_file() && source != target {
+                    if !checked_resources.contains(&target) && source.is_file() && source != target
+                    {
                         fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
                         let parent = dunce::canonicalize(target.parent().unwrap())
                             .map_err(|e| e.to_string())?;
@@ -65,6 +67,7 @@ pub(crate) fn rewrite(
                         if fs::read(&target).ok().as_deref() != Some(bytes.as_slice()) {
                             assets::atomic_write(&target, &bytes)?;
                         }
+                        checked_resources.insert(target.clone());
                     }
                     target
                 }
@@ -309,7 +312,19 @@ mod tests {
         fs::create_dir_all(root.join("docs/images")).unwrap();
         fs::write(root.join("docs/images/pic.png"), b"image").unwrap();
         let input = root.join("docs/a.md");
-        fs::write(&input, "[next](b.md?x=1&y=2#part)\n\n[other](../other.markdown#top)\n\n[local](#here)\n\n[external](https://example.com/b.md#part)\n\n![image](images/pic.png?size=2#view)\n\n[download](images/pic.png)\n").unwrap();
+        fs::write(
+            &input,
+            concat!(
+                "[next](b.md?x=1&y=2#part)\n\n",
+                "[other](../other.markdown#top)\n\n",
+                "[local](#here)\n\n",
+                "[external](https://example.com/b.md#part)\n\n",
+                "![image](images/pic.png?size=2#view)\n\n",
+                "![again](./images/pic.png#detail)\n\n",
+                "[download](images/pic.png)\n",
+            ),
+        )
+        .unwrap();
         let site = root.join("_site");
         let args = crate::cli::parse([
             "compile".to_owned(),
@@ -328,11 +343,28 @@ mod tests {
         assert!(html.contains("href=\"#here\""));
         assert!(html.contains("href=\"https://example.com/b.md#part\""));
         assert!(html.contains("src=\"../images/pic.png?size=2#view\""));
+        assert!(html.contains("src=\"../images/pic.png#detail\""));
         assert!(html.contains("href=\"../images/pic.png\""));
+        let copied = site.join("docs/images/pic.png");
+        assert_eq!(fs::read(&copied).unwrap(), b"image");
+
+        let saved_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&copied)
+            .unwrap()
+            .set_modified(saved_time)
+            .unwrap();
+        let saved_time = fs::metadata(&copied).unwrap().modified().unwrap();
+        crate::document::compile(&args).unwrap();
         assert_eq!(
-            fs::read(site.join("docs/images/pic.png")).unwrap(),
-            b"image"
+            fs::metadata(&copied).unwrap().modified().unwrap(),
+            saved_time
         );
+
+        fs::write(root.join("docs/images/pic.png"), b"updated image").unwrap();
+        crate::document::compile(&args).unwrap();
+        assert_eq!(fs::read(&copied).unwrap(), b"updated image");
     }
 
     #[cfg(windows)]
