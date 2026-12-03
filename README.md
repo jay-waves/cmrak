@@ -18,15 +18,10 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/jay-waves/cmrak/main/install.ps1 | iex
 ```
 
-Installers download the latest rolling release. If `cmrak` is on PATH, the
-installer force-stops processes running that executable and replaces it in
-place. Otherwise it installs to `~/.local/bin` on Linux or
-`%LOCALAPPDATA%/Programs/cmrak` on Windows. Set `INSTALL_DIR` (PowerShell:
-`$env:INSTALL_DIR`) to override that destination.
-Linux saves the PATH update in the shell startup configuration. Open a new
-terminal to pick it up. Windows updates the user PATH and the current
-PowerShell session.
-The package version remains `0.5.0`.
+The installer replaces an existing `cmrak` on PATH and stops its running
+processes. The default install directory is `~/.local/bin` on Linux or
+`%LOCALAPPDATA%/Programs/cmrak` on Windows. Override it with `INSTALL_DIR`
+(`$env:INSTALL_DIR` in PowerShell). On Linux, open a new terminal after installing.
 
 ## Compile
 
@@ -36,7 +31,6 @@ cmrak compile note.md output.html --root .
 cmrak compile note.md --site-root _site
 cmrak compile main.c main.html
 cmrak svg charts/flow.mmd
-cmrak svg charts/flow.mmd output.svg --root .
 ```
 
 The default output is a same-named `.html` file. `compile` may be omitted;
@@ -55,12 +49,9 @@ do compile those targets. CMrak skips `.typ` inputs and links to their expected
 site pages without generating them. Use `--images embed` to embed site images.
 Do not combine `--site-root` with an output path or `--standalone`.
 
-Paths are relative to the input file; `--root` defaults to the current directory
-and bounds resource access after resolving symlinks. In site mode, leading
-`/` paths refer to that root. Required resources must exist within it.
-Nonportable ordinary links receive warnings and lose their targets.
-Errors go to stderr as `path:line:column: error: message`; failed compilation
-does not replace existing output.
+Resource paths are relative to the input file and must stay within `--root`,
+which defaults to the current directory. In site mode, leading `/` paths start
+at that root. Failed compilation leaves existing output intact.
 
 ## Preview and fragments
 
@@ -71,43 +62,24 @@ cmrak serve --site-root _site --port 8765
 cmrak stop
 ```
 
-`serve INPUT` compiles once, prints a preview URL, and starts or reuses the
-background service on `127.0.0.1:8765`, shared with ypst. Rerun `serve INPUT`
-after edits to reload open previews after successful compilation. Failed
-compilation sends no notification. This form chooses its own output location
-and does not accept an output path, `--site-root`, or `--standalone`.
+`serve INPUT` compiles and prints a URL on `127.0.0.1:8765`. Open that URL and
+rerun the command after edits to refresh the preview. The server is shared with
+ypst. Use compile options such as `--root` with `serve INPUT`, omitting output
+paths, `--site-root`, and `--standalone`. After upgrading, run `cmrak stop` if an
+older server is still running.
 
-Editors pass command-line arguments and read stdout, stderr, and the exit status
-for each invocation. Compiling on demand avoids a long-lived compiler control
-protocol and the need to watch referenced files such as images and Mermaid diagrams.
+For existing HTML, open the URL printed by `serve --site-root`. The server runs
+until Ctrl+C. After updating the files, rerun the command with the same directory
+and port to refresh open tabs. Standalone HTML opened directly does not auto-reload.
 
-Directory serving runs in the foreground until Ctrl+C. After updating the files,
-rerun `serve --site-root` with the same directory and port to reload open pages
-once. The second command prints the URL and exits.
-
-Generated HTML pages use a `MD` browser tab icon.
-
-`#L42` addresses source line 42 of the compiled input file. Navigation selects
-the nearest block starting at or before that line, falling back to the first
-block; lines beyond the document select the last block. Named heading anchors
-remain available. Source-line navigation needs JavaScript; exact heading
-anchors also work without it. Code files are not Markdown block documents.
+Use `--fragment L42` to jump near source line 42 or `--fragment section` to jump
+to a named heading. Source-line navigation requires JavaScript.
 
 ## Print and PDF
 
-Use the browser's Print dialog to print or save as PDF. The print stylesheet uses
-10.5 pt body text and 12 mm margins. Long code lines and wide table cells wrap.
-Choose the paper size in the dialog. With JavaScript
-enabled, collapsed sections expand and numbered footnotes appear once at the
-end of the document, with links from references and return links. Screen state
-is restored after printing. Chrome's Save as PDF preserves these internal links;
-other PDF printers and viewers may handle links differently. Disable the
-browser's headers and footers in the print dialog if they are not wanted.
-
-Printing temporarily optimizes loaded embedded and same-origin raster images
-for about 220 ppi at the A4 content width. Screen images retain their original
-sources. Vector images, responsive image sources, and cross-origin images use
-the browser's own print behavior.
+Use the browser's Print dialog to print or save as PDF. With JavaScript enabled,
+collapsed sections expand and footnotes appear at the end. Chrome's Save as PDF
+preserves the footnote links.
 
 ## Math and diagrams
 
@@ -122,9 +94,6 @@ Mermaid also supports inline tag bodies and fenced `mermaid` blocks.
 Use `$$...$$` for TeX in supported diagram labels, such as
 `A["$$x^2$$"]` in a flowchart. Expressions that cannot be typeset display
 as source text.
-Standalone SVG compilation accepts Mermaid `.mmd` files. To keep a Chartist
-figure in an existing document, export it to SVG or PNG and reference it as
-a Markdown image.
 
 ## GitHub Actions
 

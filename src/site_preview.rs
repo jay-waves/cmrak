@@ -14,16 +14,79 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 const ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8765));
 const SERVICE: &str = "cmrak-preview-v3";
+const WORKER: &str = include_str!("../web/runtime/preview-worker.js");
 const RELOAD: &str = r#"<script data-cmrak-preview>
 (() => {
     const query = new URLSearchParams({path: location.pathname, revision: __REVISION__});
-    const events = new EventSource("/_preview/events?" + query);
-    events.onmessage = event => {
-        events.close();
-        const fragment = JSON.parse(event.data);
-        if (fragment !== null) location.hash = fragment;
-        location.reload();
-    };
+    let worker, fallback, checking, pending, reloading, polling;
+
+    async function check() {
+        if (reloading) return;
+        if (checking) {
+            pending = true;
+            return;
+        }
+        checking = true;
+        try {
+            const response = await fetch("/_preview/revision?" + query, {
+                cache: "no-store",
+                signal: AbortSignal.timeout(3000)
+            });
+            if (response.status === 200) {
+                const fragment = await response.json();
+                reloading = true;
+                if (fragment !== null) location.hash = fragment;
+                location.reload();
+            }
+        } catch {
+            // The worker will signal again when the server reconnects.
+        } finally {
+            checking = false;
+        }
+        if (pending) {
+            pending = false;
+            check();
+        }
+    }
+
+    function disconnect() {
+        polling = false;
+        clearTimeout(fallback);
+        if (worker) {
+            worker.port.postMessage("disconnect");
+            worker.port.close();
+            worker = null;
+        }
+    }
+
+    function poll() {
+        disconnect();
+        polling = true;
+        async function tick() {
+            await check();
+            if (polling && !reloading) fallback = setTimeout(tick, 1000);
+        }
+        tick();
+    }
+
+    function connect() {
+        try {
+            const connection = new SharedWorker("/_preview/worker.js");
+            worker = connection;
+            connection.port.onmessage = check;
+            connection.onerror = () => {
+                if (worker === connection) poll();
+            };
+        } catch {
+            poll();
+        }
+    }
+
+    addEventListener("pagehide", disconnect);
+    addEventListener("pageshow", event => {
+        if (event.persisted) connect();
+    });
+    connect();
 })();
 </script>"#;
 
@@ -49,8 +112,14 @@ fn preview_relative_url(root: &Path, page: &Path) -> Result<String, String> {
 // Each page has a revision. Directory previews share the root as their key.
 struct Updates {
     initial: u128,
-    pages: Mutex<HashMap<PathBuf, (u128, Option<String>)>>,
+    state: Mutex<UpdateState>,
     changed: Condvar,
+}
+
+#[derive(Default)]
+struct UpdateState {
+    generation: u64,
+    pages: HashMap<PathBuf, (u128, Option<String>)>,
 }
 
 impl Updates {
@@ -60,53 +129,57 @@ impl Updates {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos(),
-            pages: Mutex::default(),
+            state: Mutex::default(),
             changed: Condvar::new(),
         }
     }
 
     fn revision(&self, page: &Path) -> u128 {
-        self.pages
+        self.state
             .lock()
             .unwrap()
+            .pages
             .get(page)
             .map_or(self.initial, |v| v.0)
     }
 
     fn publish(&self, page: PathBuf, fragment: Option<String>) {
-        let mut pages = self.pages.lock().unwrap();
-        let entry = pages.entry(page).or_insert((self.initial, None));
+        let mut state = self.state.lock().unwrap();
+        let entry = state.pages.entry(page).or_insert((self.initial, None));
         entry.0 += 1;
         entry.1 = fragment;
+        state.generation += 1;
         self.changed.notify_all();
     }
 
-    fn send_next(
-        &self,
-        stream: &mut impl Write,
-        page: &Path,
-        revision: &str,
-    ) -> std::io::Result<()> {
-        let seen = revision.parse::<u128>().ok();
+    fn update_since(&self, page: &Path, revision: Option<u128>) -> Option<Option<String>> {
+        let state = self.state.lock().unwrap();
+        let current = state.pages.get(page);
+        (revision != Some(current.map_or(self.initial, |entry| entry.0)))
+            .then(|| current.and_then(|entry| entry.1.clone()))
+    }
+
+    fn stream_changes(&self, mut stream: impl Write) -> std::io::Result<()> {
+        let mut seen = self.state.lock().unwrap().generation;
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n: connected\n\n")?;
+        stream.flush()?;
         loop {
-            let (pages, _) = self
+            let (state, _) = self
                 .changed
                 .wait_timeout_while(
-                    self.pages.lock().unwrap(),
+                    self.state.lock().unwrap(),
                     Duration::from_secs(15),
-                    |pages| seen == Some(pages.get(page).map_or(self.initial, |v| v.0)),
+                    |state| state.generation == seen,
                 )
                 .unwrap();
-            let current = pages.get(page);
-            if seen != Some(current.map_or(self.initial, |v| v.0)) {
-                let fragment =
-                    serde_json::to_string(&current.and_then(|v| v.1.as_deref())).unwrap();
-                drop(pages);
-                write!(stream, "data: {fragment}\n\n")?;
-                return stream.flush();
+            let generation = state.generation;
+            drop(state);
+            if seen == generation {
+                stream.write_all(b": keepalive\n\n")?;
+            } else {
+                seen = generation;
+                stream.write_all(b"data: changed\n\n")?;
             }
-            drop(pages);
-            stream.write_all(b": keepalive\n\n")?;
             stream.flush()?;
         }
     }
@@ -530,16 +603,32 @@ fn respond(request: Request, root: &Path, site: bool, updates: &Updates) -> std:
                 .with_header(header("Cache-Control", "no-store")),
         );
     }
-    if clean == "/_preview/events" && request.method() == &Method::Get {
+    if clean == "/_preview/worker.js" {
+        return request.respond(
+            Response::from_data(WORKER)
+                .with_header(header("Content-Type", "text/javascript"))
+                .with_header(header("Cache-Control", "no-cache"))
+                .with_header(header("X-Content-Type-Options", "nosniff")),
+        );
+    }
+    if clean == "/_preview/changes" && request.method() == &Method::Get {
+        return updates.stream_changes(request.into_writer());
+    }
+    if clean == "/_preview/revision" && request.method() == &Method::Get {
         let params = query_params(target);
         let Some(file) = params.get("path").and_then(|path| safe_file(root, path)) else {
             return request.respond(Response::empty(404));
         };
-        let revision = params.get("revision").map(String::as_str).unwrap_or("");
-        let mut stream = request.into_writer();
-        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n: connected\n\n")?;
-        stream.flush()?;
-        return updates.send_next(&mut stream, if site { root } else { &file }, revision);
+        let revision = params.get("revision").and_then(|value| value.parse().ok());
+        let cache = header("Cache-Control", "no-store");
+        return match updates.update_since(if site { root } else { &file }, revision) {
+            Some(fragment) => request.respond(
+                Response::from_data(serde_json::to_vec(&fragment).unwrap())
+                    .with_header(header("Content-Type", "application/json"))
+                    .with_header(cache),
+            ),
+            None => request.respond(Response::empty(204).with_header(cache)),
+        };
     }
     let Some(file) = safe_file(root, target) else {
         return request.respond(Response::empty(404));
@@ -641,16 +730,17 @@ mod tests {
         let updates = Updates::new();
         let page = Path::new("index.html");
         let initial = updates.revision(page);
+        assert_eq!(updates.update_since(page, Some(initial)), None);
         updates.publish(page.to_owned(), Some("#章节".into()));
         let first = updates.revision(page);
         assert_ne!(initial, first);
         assert_eq!(
-            updates.pages.lock().unwrap()[page].1.as_deref(),
-            Some("#章节")
+            updates.update_since(page, Some(initial)),
+            Some(Some("#章节".into()))
         );
         updates.publish(page.to_owned(), None);
         assert_ne!(updates.revision(page), first);
-        assert!(updates.pages.lock().unwrap()[page].1.is_none());
+        assert_eq!(updates.update_since(page, Some(first)), Some(None));
         assert_eq!(updates.revision(Path::new("other.html")), initial);
     }
     #[test]

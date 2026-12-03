@@ -120,9 +120,13 @@ one-based line and column positions.
 
 Preview compiles under the system temporary `cmrak-preview` directory.
 Processes in a project share assets, and file locks serialize compilation of
-the same input. After `serve INPUT` publishes the HTML, it sends the server a loopback HTTP request with the page and optional fragment. The server reads that revision before
-serving the HTML and uses SSE to announce later revisions. The service is
-shared with ypst and remains active until stopped. Directory serving uses one
+the same input. After `serve INPUT` publishes the HTML, it sends the server a
+loopback HTTP request with the page and optional fragment. The server reads
+the revision before serving the HTML. A same-origin SharedWorker keeps one SSE
+connection for open previews and signals tabs to check their page revisions
+after changes or reconnects. Browsers where the worker cannot start use short
+revision checks once a second. The service is shared with ypst and remains active
+until stopped. Directory serving uses one
 revision for the whole site, kept in server memory. Rerun
 `serve --site-root` with the same directory and port to publish a new revision.
 A conflicting listener is an error.
