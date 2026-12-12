@@ -523,6 +523,8 @@
   margin-bottom: 1rem;
 }
 
+:scope table .table-list { word-break: keep-all; }
+
 :scope table th {
   font-weight: 600;
   text-align: left;

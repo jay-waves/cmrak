@@ -1,7 +1,9 @@
+import { prepareTables } from './table-wrap.mjs';
 import { fragmentTarget, revealBlock } from './block-navigation.mjs';
 import { prepareFootnotes } from './footnotes.mjs';
 import { preparePrint } from './print.mjs';
 const root = document.getElementById('content');
+prepareTables(root);
 prepareFootnotes(root);
 preparePrint(root);
 let generation = 0;
