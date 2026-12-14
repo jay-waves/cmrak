@@ -24,12 +24,12 @@
   --md-code-font-size: 13px;
   --md-code-line-height: 1.45;
   --md-font: var(--md-font-serif);
-  --md-fg: light-dark(#363733, #f0f6fc);
-  --md-bg: light-dark(#fdfdfc, #212830);
-  --md-canvas: light-dark(#f8f9f8, #0d1117);
-  --md-muted: light-dark(#73746e, #9198a1);
-  --md-border: light-dark(#dfe1df, #3d444d);
-  --md-border-muted: light-dark(#e9ebe9, #3d444db3);
+  --md-fg: light-dark(#000000, #f0f6fc);
+  --md-bg: light-dark(#ffffff, #212830);
+  --md-canvas: light-dark(#ffffff, #0d1117);
+  --md-muted: light-dark(#555555, #9198a1);
+  --md-border: light-dark(#d0d0d0, #3d444d);
+  --md-border-muted: light-dark(#d0d0d0, #3d444db3);
   --md-link: light-dark(#555c58, #478be6);
   --md-accent: light-dark(#777c78, #478be6);
   --md-mark-bg: light-dark(#e9ecea, #ae7c1426);
@@ -37,8 +37,8 @@
   --md-table-alt-bg: light-dark(#f8f9f8, #262c36);
   --md-quote-bg: light-dark(#f8f9f8, #262c36);
   --md-code-bg: light-dark(#e9ecea, #656c7633);
-  --md-code-fg: light-dark(#363733, #c9d1d9);
-  --md-pre-bg: light-dark(#f4f5f4, #262c36);
+  --md-code-fg: light-dark(#000000, #c9d1d9);
+  --md-pre-bg: light-dark(#f5f5f5, #262c36);
   --md-danger: light-dark(#d1242f, #e5534b);
 }
 

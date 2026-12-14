@@ -46,10 +46,10 @@ body { margin: 0; background: var(--md-bg); }
   body { background: white; }
   #content {
     --md-bg: white;
-    --md-fg: #24292f;
-    --md-muted: #545b64;
-    --md-border: #c4c9cf;
-    --md-border-muted: #dde0e4;
+    --md-fg: #000000;
+    --md-muted: #555555;
+    --md-border: #d0d0d0;
+    --md-border-muted: #d0d0d0;
     --md-block-indent: 1.5rem;
     --md-code-font-size: 8.5pt;
     width: auto;
